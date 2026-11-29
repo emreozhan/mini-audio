@@ -19,18 +19,18 @@ namespace MiniAudio
 {
     class HotkeyWindow : NativeWindow
     {
-        public event Action Pressed;
+        public event Action<int> Pressed; // the id the hotkey was registered with
         public HotkeyWindow() { CreateHandle(new CreateParams()); }
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == Win32.WM_HOTKEY && Pressed != null) Pressed();
+            if (m.Msg == Win32.WM_HOTKEY && Pressed != null) Pressed(m.WParam.ToInt32());
             base.WndProc(ref m);
         }
     }
 
     class TrayApp : ApplicationContext
     {
-        const int HotkeyId = 1;
+        const int NextHotkeyId = 1, ResetHotkeyId = 2;
 
         readonly Config config;
         readonly AudioService audio;
@@ -44,7 +44,8 @@ namespace MiniAudio
         readonly Timer debounce, poll, softTimer, resetTimer;
         readonly Dictionary<string, Icon> iconCache = new Dictionary<string, Icon>();
         SettingsForm settingsForm;
-        string registeredHotkey;
+        readonly string[] registeredHotkeys = new string[3]; // by hotkey id: what is registered now
+        bool hotkeysPaused; // a settings box is taking a hotkey from the keyboard
 
         HashSet<string> knownActive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string snapshotDefault;
@@ -77,8 +78,8 @@ namespace MiniAudio
             tray.MouseClick += OnTrayClick;
 
             hotkeyWin = new HotkeyWindow();
-            hotkeyWin.Pressed += CycleNext;
-            RegisterHotkey(false);
+            hotkeyWin.Pressed += delegate(int id) { if (id == ResetHotkeyId) ResetFromHotkey(); else CycleNext(); };
+            RegisterHotkeys(false);
 
             debounce = new Timer();
             debounce.Interval = 700;
@@ -205,6 +206,15 @@ namespace MiniAudio
                 }
                 catch { }
             };
+        }
+
+        // A button for a non-USB output is dimmed; a hotkey has to say why nothing happens
+        void ResetFromHotkey()
+        {
+            var d = audio.GetDefault(EDataFlow.Render);
+            if (d == null) return;
+            if (UsbReset.CanReset(d)) ResetDevice();
+            else if (config.ShowOsd) osd.ShowMessage(Glyphs.ForDevice(d), d.Name, "Reset is only for USB outputs");
         }
 
         void ResetStarted(ResetWatch watch, int exitCode)
@@ -417,6 +427,7 @@ namespace MiniAudio
             soft.Click += delegate { ToggleSoftwareVolume(true); };
             menu.Items.Add(soft);
             var resetItem = new ToolStripMenuItem("Reset device");
+            if (!config.ResetKey.IsNone) resetItem.ShortcutKeyDisplayString = config.ResetKey.Label.Replace(" ", "");
             resetItem.ToolTipText = "Reconnects the default output as if it was unplugged and plugged back in (USB only). Asks for administrator rights.";
             resetItem.Enabled = reset == null && !resetAsking
                 && UsbReset.CanReset(outs.Find(delegate(AudioDevice d) { return string.Equals(d.Id, cur, StringComparison.OrdinalIgnoreCase); }));
@@ -428,9 +439,8 @@ namespace MiniAudio
             auto.Checked = config.Auto;
             auto.Click += delegate { config.Auto = !config.Auto; config.Save(); };
             menu.Items.Add(auto);
-            var hk = config.HotkeyPreset;
             var next = new ToolStripMenuItem("Next device");
-            if (hk.Vk != 0) next.ShortcutKeyDisplayString = hk.Label.Replace(" ", "");
+            if (!config.NextKey.IsNone) next.ShortcutKeyDisplayString = config.NextKey.Label.Replace(" ", "");
             next.Click += delegate { CycleNext(); };
             menu.Items.Add(next);
             var settings = new ToolStripMenuItem("Settings…");
@@ -467,24 +477,45 @@ namespace MiniAudio
         {
             if (settingsForm != null && !settingsForm.IsDisposed) { settingsForm.Activate(); return; }
             settingsForm = new SettingsForm(config, audio.GetDevices(EDataFlow.Render, DeviceState.Active));
-            settingsForm.Changed += delegate { RegisterHotkey(true); };
-            settingsForm.FormClosed += delegate { settingsForm = null; };
+            settingsForm.Changed += delegate { RegisterHotkeys(true); };
+            settingsForm.HotkeyCapture += PauseHotkeys;
+            settingsForm.FormClosed += delegate { settingsForm = null; PauseHotkeys(false); };
             settingsForm.Show();
             settingsForm.Activate();
         }
 
         // ---- hotkey ----
 
-        void RegisterHotkey(bool showError)
+        void RegisterHotkeys(bool showError)
         {
-            var p = config.HotkeyPreset;
-            if (p.Id == registeredHotkey) return;
-            Win32.UnregisterHotKey(hotkeyWin.Handle, HotkeyId);
-            registeredHotkey = p.Id;
-            if (p.Vk == 0) return;
-            bool ok = Win32.RegisterHotKey(hotkeyWin.Handle, HotkeyId, p.Mods | Win32.MOD_NOREPEAT, p.Vk);
+            if (hotkeysPaused) return;
+            RegisterHotkey(NextHotkeyId, config.NextKey, showError);
+            RegisterHotkey(ResetHotkeyId, config.ResetKey, showError);
+        }
+
+        void RegisterHotkey(int id, Hotkey key, bool showError)
+        {
+            if (key.Id == registeredHotkeys[id]) return;
+            Win32.UnregisterHotKey(hotkeyWin.Handle, id);
+            registeredHotkeys[id] = key.Id;
+            if (key.IsNone) return;
+            bool ok = Win32.RegisterHotKey(hotkeyWin.Handle, id, key.Mods | Win32.MOD_NOREPEAT, key.Vk);
             if (!ok && showError)
-                tray.ShowBalloonTip(3000, "MiniAudio", p.Label + " could not be registered; another app may be using it.", ToolTipIcon.Warning);
+                tray.ShowBalloonTip(3000, "MiniAudio", key.Label + " could not be registered; another app may be using it.", ToolTipIcon.Warning);
+        }
+
+        // While a settings box takes a hotkey, the registered ones are off: Windows would keep their keys
+        // away from the box and run their actions instead.
+        void PauseHotkeys(bool pause)
+        {
+            if (pause == hotkeysPaused) return;
+            hotkeysPaused = pause;
+            if (!pause) { RegisterHotkeys(true); return; }
+            foreach (int id in new[] { NextHotkeyId, ResetHotkeyId })
+            {
+                Win32.UnregisterHotKey(hotkeyWin.Handle, id);
+                registeredHotkeys[id] = null;
+            }
         }
 
         // ---- exit ----
@@ -496,7 +527,8 @@ namespace MiniAudio
             poll.Stop();
             debounce.Stop();
             resetTimer.Stop();
-            Win32.UnregisterHotKey(hotkeyWin.Handle, HotkeyId);
+            Win32.UnregisterHotKey(hotkeyWin.Handle, NextHotkeyId);
+            Win32.UnregisterHotKey(hotkeyWin.Handle, ResetHotkeyId);
             hotkeyWin.DestroyHandle();
             audio.Dispose();
             tray.Visible = false;

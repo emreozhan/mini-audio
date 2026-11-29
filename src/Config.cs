@@ -16,25 +16,8 @@ namespace MiniAudio
         public bool Included; // takes part in auto switching and the hotkey cycle
     }
 
-    class HotkeyPreset
-    {
-        public string Id, Label;
-        public uint Mods, Vk;
-        public HotkeyPreset(string id, string label, uint mods, uint vk) { Id = id; Label = label; Mods = mods; Vk = vk; }
-    }
-
     class Config
     {
-        public static readonly HotkeyPreset[] Hotkeys = new HotkeyPreset[]
-        {
-            new HotkeyPreset("none",           "None",               0, 0),
-            new HotkeyPreset("ctrl+alt+s",     "Ctrl + Alt + S",     Win32.MOD_CONTROL | Win32.MOD_ALT,   0x53),
-            new HotkeyPreset("ctrl+alt+a",     "Ctrl + Alt + A",     Win32.MOD_CONTROL | Win32.MOD_ALT,   0x41),
-            new HotkeyPreset("ctrl+alt+f12",   "Ctrl + Alt + F12",   Win32.MOD_CONTROL | Win32.MOD_ALT,   0x7B),
-            new HotkeyPreset("ctrl+shift+f12", "Ctrl + Shift + F12", Win32.MOD_CONTROL | Win32.MOD_SHIFT, 0x7B),
-            new HotkeyPreset("win+alt+s",      "Win + Alt + S",      Win32.MOD_WIN | Win32.MOD_ALT,       0x53),
-        };
-
         const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string RunValue = "MiniAudio";
 
@@ -45,7 +28,8 @@ namespace MiniAudio
         public bool MicFollow = false;    // switch the matching microphone with the output
         public bool ShowMics = true;      // show microphones in the flyout
         public bool ShowOsd = true;       // on-screen notice on switch
-        public string Hotkey = "ctrl+alt+s";
+        public string Hotkey = "ctrl+alt+s";  // next device, as text (see Hotkey)
+        public string ResetHotkey = "none";   // reset device; off unless the user sets one
         public List<DeviceEntry> Outputs = new List<DeviceEntry>();
         public Dictionary<string, float> Balances = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase); // app exe -> -1..1
         public bool IsNew = true;
@@ -53,14 +37,8 @@ namespace MiniAudio
         static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MiniAudio"); } }
         static string FilePath { get { return Path.Combine(Dir, "config.txt"); } }
 
-        public HotkeyPreset HotkeyPreset
-        {
-            get
-            {
-                foreach (var h in Hotkeys) if (h.Id == Hotkey) return h;
-                return Hotkeys[0];
-            }
-        }
+        public Hotkey NextKey { get { return MiniAudio.Hotkey.Parse(Hotkey); } }
+        public Hotkey ResetKey { get { return MiniAudio.Hotkey.Parse(ResetHotkey); } }
 
         public static Config Load()
         {
@@ -85,6 +63,7 @@ namespace MiniAudio
                         case "showMics": c.ShowMics = v == "1"; break;
                         case "showOsd": c.ShowOsd = v == "1"; break;
                         case "hotkey": c.Hotkey = v; break;
+                        case "resetHotkey": c.ResetHotkey = v; break;
                         case "bal":
                             int sep = v.LastIndexOf('|');
                             float b;
@@ -115,6 +94,7 @@ namespace MiniAudio
             lines.Add("showMics=" + B(ShowMics));
             lines.Add("showOsd=" + B(ShowOsd));
             lines.Add("hotkey=" + Hotkey);
+            lines.Add("resetHotkey=" + ResetHotkey);
             foreach (var e in Outputs)
                 lines.Add("out=" + e.Id + "|" + B(e.Included) + "|" + (e.Name ?? "").Replace("\r", " ").Replace("\n", " "));
             foreach (var kv in Balances)

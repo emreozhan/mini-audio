@@ -23,6 +23,7 @@ namespace MiniAudio.Tests
             TrayLookTests.AddTo(tests);
             FlyoutFooterTests.AddTo(tests);
             UsbResetTests.AddTo(tests);
+            HotkeyTests.AddTo(tests);
 
             int passed = 0, failed = 0;
             foreach (var t in tests)
