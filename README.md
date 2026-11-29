@@ -16,9 +16,10 @@ Small Windows tray app for switching between audio outputs (USB dongle headset, 
   - When the device in use disconnects, MiniAudio switches to the first connected device in your priority list, so Windows does not fall back to something like a monitor's HDMI audio.
   - Monitor/HDMI audio and Bluetooth "Hands-Free" outputs are unchecked by default.
 - **Next-device hotkey** (default `Ctrl+Alt+S`, can be changed or turned off): cycles through the checked outputs and shows a short on-screen notice.
+- **Hotkeys of your choice**: in the settings, click a hotkey box and press the keys you want. There is one for *Next device* and one for *Reset device* (off until you set it).
 - The communications (call) device is switched together with the default device (can be turned off). Optionally the matching microphone is switched too.
 - **Software volume** (the toggle at the bottom of the flyout, or right-click the tray icon → *Software volume*): for an output whose own volume control stops working, e.g. a wireless headset dongle that accepts volume changes but ignores them. While it is on, the volume keys and Windows' volume slider also lower the sound on this PC, so they work again. The tray icon is drawn in the Windows accent color while it is on, so you can tell without opening anything. Applies to the current default output and ends when MiniAudio closes or the device disconnects; nothing is saved. See the notes below.
-- **Reset device** (the ↺ button at the bottom of the flyout, or right-click the tray icon → *Reset device*): reconnects the USB device of the default output as if it was unplugged and plugged back in, without touching the plug. Meant for a dongle that only behaves again after being replugged. Windows asks for administrator rights; the device is gone for a few seconds and is then the default output again. USB outputs only. See the notes below.
+- **Reset device** (the ↺ button at the bottom of the flyout, right-click the tray icon → *Reset device*, or its hotkey): reconnects the USB device of the default output as if it was unplugged and plugged back in, without touching the plug. Meant for a dongle that only behaves again after being replugged. Windows asks for administrator rights; the device is gone for a few seconds and is then the default output again. USB outputs only. See the notes below.
 - Middle-click the tray icon to mute/unmute the default output.
 - Follows the Windows light/dark theme and accent color.
 
@@ -42,7 +43,7 @@ Only one instance runs at a time; the app lives in the system tray.
 
 ### Tests
 
-The channel math behind balance and software volume, the flyout's footer and the device lookup of *Reset device* have tests; they change no setting and reset nothing. Build and run them from the repository root:
+The channel math behind balance and software volume, the flyout's footer, the device lookup of *Reset device* and the hotkeys have tests; they change no setting and reset nothing. Build and run them from the repository root:
 
 ```bat
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /codepage:65001 /target:exe /main:MiniAudio.Tests.TestRunner /out:MiniAudioTests.exe src\*.cs tests\*.cs
@@ -88,7 +89,8 @@ Right-click the tray icon → **Settings…** (or the gear in the flyout):
 
 - Device priority order, and which devices take part in auto switching and the hotkey cycle
 - Auto switching rules, communications device, microphone, on-screen notice
-- Hotkey, microphones in the flyout, start with Windows
+- Hotkeys for *Next device* and *Reset device*: click the box and press the combination. It needs Ctrl, Alt or Win (function keys also work alone or with Shift); Backspace clears it, Esc keeps the old one. The two cannot share a combination.
+- Microphones in the flyout, start with Windows
 
 Settings are stored in `%APPDATA%\MiniAudio\config.txt`.
 

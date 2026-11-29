@@ -18,6 +18,7 @@ namespace MiniAudio
         bool loading;
 
         public event Action Changed;
+        public event Action<bool> HotkeyCapture; // true while a hotkey box has the keyboard
 
         public SettingsForm(Config config, List<AudioDevice> activeOutputs)
         {
@@ -92,28 +93,13 @@ namespace MiniAudio
 
             // --- general ---
             root.Controls.Add(Heading("General"));
-            var hkRow = new FlowLayoutPanel();
-            hkRow.AutoSize = true;
-            hkRow.WrapContents = false;
-            var hkLabel = new Label();
-            hkLabel.Text = "Next device hotkey:";
-            hkLabel.AutoSize = true;
-            hkLabel.Margin = new Padding(3, 7, 6, 3);
-            hkRow.Controls.Add(hkLabel);
-            var hk = new ComboBox();
-            hk.DropDownStyle = ComboBoxStyle.DropDownList;
-            hk.Width = 170;
-            foreach (var p in Config.Hotkeys)
-            {
-                hk.Items.Add(p.Label);
-                if (p.Id == config.Hotkey) hk.SelectedIndex = hk.Items.Count - 1;
-            }
-            hk.SelectedIndexChanged += delegate
-            {
-                if (hk.SelectedIndex >= 0) { config.Hotkey = Config.Hotkeys[hk.SelectedIndex].Id; Commit(); }
-            };
-            hkRow.Controls.Add(hk);
-            root.Controls.Add(hkRow);
+            var nextBox = HotkeyRow(root, "Next device hotkey:", config.NextKey);
+            var resetBox = HotkeyRow(root, "Reset device hotkey:", config.ResetKey);
+            nextBox.ValueChanged += delegate { config.Hotkey = nextBox.Value.Id; Commit(); };
+            resetBox.ValueChanged += delegate { config.ResetHotkey = resetBox.Value.Id; Commit(); };
+            nextBox.Conflict = delegate(Hotkey h) { return h.Equals(resetBox.Value) ? "Reset device" : null; };
+            resetBox.Conflict = delegate(Hotkey h) { return h.Equals(nextBox.Value) ? "Next device" : null; };
+            root.Controls.Add(Note("Click a box and press the keys, e.g. Ctrl + Alt + R. Backspace clears it."));
 
             root.Controls.Add(Check("Show microphones in the flyout", config.ShowMics, delegate(bool v) { config.ShowMics = v; }));
             var auto = new CheckBox();
@@ -209,6 +195,26 @@ namespace MiniAudio
             c.Margin = new Padding(3, 2, 3, 2);
             c.CheckedChanged += delegate { apply(c.Checked); Commit(); };
             return c;
+        }
+
+        HotkeyBox HotkeyRow(Control parent, string label, Hotkey value)
+        {
+            var row = new FlowLayoutPanel();
+            row.AutoSize = true;
+            row.WrapContents = false;
+            var l = new Label();
+            l.Text = label;
+            l.AutoSize = false;
+            l.Size = new Size(130, 20);
+            l.Margin = new Padding(3, 7, 6, 3);
+            row.Controls.Add(l);
+            var box = new HotkeyBox();
+            box.Width = 170;
+            box.Value = value;
+            box.Capturing += delegate(bool on) { if (HotkeyCapture != null) HotkeyCapture(on); };
+            row.Controls.Add(box);
+            parent.Controls.Add(row);
+            return box;
         }
 
         static Label Heading(string text)
